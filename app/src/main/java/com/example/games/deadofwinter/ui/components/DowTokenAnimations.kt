@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -500,9 +501,8 @@ fun DowHoverableSurvivorChip(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
-    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     val name = if (strings.isPersian) def.nameFa else def.name
-    val initials = name.split(" ").mapNotNull { it.firstOrNull()?.uppercaseChar() }.take(2).joinToString("")
+    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
     var isHovered by remember { mutableStateOf(false) }
 
     val borderColor = when {
@@ -559,21 +559,13 @@ fun DowHoverableSurvivorChip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(standeeColor)
-                    .border(1.2.dp, BurnishedGoldBright, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = initials.ifBlank { "S" },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                    color = DeadOfWinterPalette.SnowdriftPaper,
-                    maxLines = 1,
-                )
-            }
+            DowSurvivorPortraitDisc(
+                cardId = def.id,
+                displayName = name,
+                playerColorIndex = playerColorIndex,
+                size = 34.dp,
+                selected = selected || tooltipExpanded,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = if (survivor.isLeader) "★ ${name.substringBefore(" ")}" else name.substringBefore(" "),
@@ -591,21 +583,46 @@ fun DowHoverableSurvivorChip(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                         color = if (selected || tooltipExpanded) MaterialTheme.colorScheme.onSurfaceVariant else DeadOfWinterPalette.WeatheredInkMuted,
                     )
-                    if (survivor.wounds > 0) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = strings.wounds,
-                            tint = DeadOfWinterPalette.BiohazardCrimson,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                    if (survivor.frostbite > 0) {
-                        Icon(
-                            imageVector = Icons.Default.AcUnit,
-                            contentDescription = strings.frostbite,
-                            tint = DeadOfWinterPalette.FrostbiteCyan,
-                            modifier = Modifier.size(11.dp),
-                        )
+                    if (survivor.wounds > 0 || survivor.frostbite > 0 || survivor.despair > 0) {
+                        DowStatusHint(
+                            titleEn = "Survivor condition",
+                            titleFa = "وضعیت بازمانده",
+                            bodyEn = "Wounds and Frostbite both count toward the printed wound limit; Frostbite also spreads +1 Wound at the start of each turn. Despair counts toward the limit and is removed by specific effects. This survivor has ${survivor.wounds} wound(s), ${survivor.frostbite} frostbite, and ${survivor.despair} despair.",
+                            bodyFa = "زخم و سرمازدگی هر دو جزو سقف زخم چاپ‌شده‌اند؛ سرمازدگی در آغاز هر نوبت +۱ زخم هم اضافه می‌کند. ناامیدی هم جزو سقف است و با اثرهای مشخص برداشته می‌شود. این بازمانده ${strings.digit(survivor.wounds)} زخم، ${strings.digit(survivor.frostbite)} سرمازدگی و ${strings.digit(survivor.despair)} ناامیدی دارد.",
+                            strings = strings,
+                            testTag = "dow_status_hint_survivor_conditions_${survivor.instanceId}",
+                            popoverTestTag = "dow_status_hint_popover_survivor_conditions_${survivor.instanceId}",
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (survivor.wounds > 0) {
+                                    Icon(
+                                        imageVector = Icons.Default.Favorite,
+                                        contentDescription = strings.wounds,
+                                        tint = DeadOfWinterPalette.BiohazardCrimson,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                                if (survivor.frostbite > 0) {
+                                    Icon(
+                                        imageVector = Icons.Default.AcUnit,
+                                        contentDescription = strings.frostbite,
+                                        tint = DeadOfWinterPalette.FrostbiteCyan,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                                if (survivor.despair > 0) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = strings.despair,
+                                        tint = DeadOfWinterPalette.DespairViolet,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -652,9 +669,8 @@ fun DowSurvivorAbilityTooltipCard(
     val haptics = rememberBoardHaptics()
     val name = if (strings.isPersian) def.nameFa else def.name
     val role = if (strings.isPersian) def.roleFa else def.role
-    val abilityText = (if (strings.isPersian) def.abilityTextFa else def.abilityText)
-        .ifBlank { strings.t("No special ability printed.", "توانایی ویژه‌ای ثبت نشده است.") }
-    val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
+    val abilityTextEn = def.abilityText.ifBlank { "No special ability printed." }
+    val abilityTextFa = def.abilityTextFa.ifBlank { "توانایی ویژه‌ای ثبت نشده است." }
 
     val modeLabel = when {
         def.passive -> strings.passive
@@ -685,20 +701,13 @@ fun DowSurvivorAbilityTooltipCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(standeeColor)
-                        .border(1.5.dp, BurnishedGoldBright, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = strings.digit(survivor.influence),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                        color = DeadOfWinterPalette.SnowdriftPaper,
-                    )
-                }
+                DowSurvivorPortraitMedallion(
+                    cardId = def.id,
+                    displayName = def.name,
+                    playerColorIndex = playerColorIndex,
+                    size = 46.dp,
+                    influence = survivor.influence,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (survivor.isLeader) "★ $name" else name,
@@ -808,28 +817,68 @@ fun DowSurvivorAbilityTooltipCard(
                         tint = BurnishedGold,
                         modifier = Modifier.size(18.dp),
                     )
-                    Text(
-                        text = abilityText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = 18.sp,
-                        ),
-                        color = DeadOfWinterPalette.WeatheredInk,
+                    Column(
                         modifier = Modifier.weight(1f),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        // One language at a time: the tooltip follows the app's UI language.
+                        Text(
+                            text = if (strings.isPersian) abilityTextFa else abilityTextEn,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = if (strings.isPersian) 19.sp else 18.sp,
+                                textDirection = if (strings.isPersian) {
+                                    androidx.compose.ui.text.style.TextDirection.Rtl
+                                } else {
+                                    androidx.compose.ui.text.style.TextDirection.Ltr
+                                },
+                            ),
+                            color = DeadOfWinterPalette.WeatheredInk,
+                        )
+                    }
                 }
             }
 
             if (survivor.equippedItemIds.isNotEmpty()) {
-                val gear = survivor.equippedItemIds.mapNotNull { id ->
-                    DowContent.itemById(id)?.let { if (strings.isPersian) it.nameFa else it.name }
-                }.joinToString(" · ")
-                if (gear.isNotBlank()) {
+                // Gear leaves the hand when equipped, so the survivor card must still explain
+                // each attached card's printed effect instead of only listing its name.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dow_tooltip_equipped_gear"),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
-                        text = "${strings.equipped}: $gear",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = DeadOfWinterPalette.SymbolTool,
+                        text = strings.equipped,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = DeadOfWinterPalette.WeatheredInkMuted,
                     )
+                    survivor.equippedItemIds.forEach { itemId ->
+                        val item = DowContent.itemById(itemId) ?: return@forEach
+                        val itemName = if (strings.isPersian) item.nameFa else item.name
+                        val effect = if (strings.isPersian) {
+                            item.textFa.ifBlank { item.equipTextFa }
+                        } else {
+                            item.text.ifBlank { item.equipText }
+                        }
+                        Column(
+                            modifier = Modifier.testTag("dow_tooltip_equipped_$itemId"),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = "· $itemName",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = DeadOfWinterPalette.SymbolTool,
+                            )
+                            if (effect.isNotBlank()) {
+                                Text(
+                                    text = effect,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = DeadOfWinterPalette.WeatheredInk,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +36,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,8 +49,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -53,10 +62,13 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.data.DowItems
+import com.example.games.deadofwinter.model.DowSymbol
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLocationDef
 import com.example.games.deadofwinter.model.DowLocationState
 import com.example.games.deadofwinter.ui.DowStrings
+
 
 /**
  * Interactive physical Dead of Winter tabletop surface:
@@ -80,6 +92,13 @@ fun DowTabletopBoardAtlas(
     val activeOuterLocations = remember(state.settings) {
         DowBoard.locationsFor(state.settings)
     }
+    // Tapping any standee opens the read-only rival dossier; the parent selection callback is
+    // still invoked so the existing action-targeting behaviour is preserved.
+    var detailSurvivorId by remember { mutableStateOf<String?>(null) }
+    val onTapSurvivor: (String) -> Unit = { survivorId ->
+        onSelectSurvivor(survivorId)
+        detailSurvivorId = survivorId
+    }
 
     LazyColumn(
         modifier = modifier
@@ -88,6 +107,8 @@ fun DowTabletopBoardAtlas(
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("dow_tabletop_board"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Clear the floating command deck so the final location card is never covered.
+        contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         // 1. CENTRAL COLONY BOARD
         item(key = "colony_board") {
@@ -97,7 +118,7 @@ fun DowTabletopBoardAtlas(
                 isFocused = selectedLocationId == DowBoard.COLONY_ID,
                 strings = strings,
                 onTapColony = { onSelectLocation(DowBoard.COLONY_ID) },
-                onSelectSurvivor = onSelectSurvivor,
+                onSelectSurvivor = onTapSurvivor,
                 onOpenCrisis = onOpenCrisis,
             )
         }
@@ -145,7 +166,7 @@ fun DowTabletopBoardAtlas(
                         isFocused = selectedLocationId == locDef.id,
                         strings = strings,
                         onTapLocation = { onSelectLocation(locDef.id) },
-                        onSelectSurvivor = onSelectSurvivor,
+                        onSelectSurvivor = onTapSurvivor,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -157,6 +178,14 @@ fun DowTabletopBoardAtlas(
 
         item { Spacer(Modifier.height(6.dp)) }
     }
+
+    // Read-only rival dossier, hosted outside the board layout so opening it never moves a card.
+    DowSurvivorDetailSheet(
+        state = state,
+        survivorId = detailSurvivorId,
+        strings = strings,
+        onDismiss = { detailSurvivorId = null },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -231,12 +260,22 @@ private fun DowColonyBoardPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Icon(Icons.Default.Shield, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(16.dp))
                             Text(
                                 text = strings.colony.uppercase(),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    lineHeight = 16.sp,
+                                ),
                                 color = DeadOfWinterPalette.SnowdriftPaper,
+                                maxLines = 2,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                         Surface(
@@ -433,12 +472,14 @@ private fun DowColonyBoardPanel(
                             val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
                             DowSurvivorStandeeChip(
                                 name = name,
+                                cardId = surv.cardId,
                                 playerColorIndex = owner.colorIndex,
                                 wounds = surv.wounds,
                                 frostbite = surv.frostbite,
                                 selected = surv.instanceId == selectedSurvivorId,
                                 isLeader = surv.isLeader,
                                 onClick = { onSelectSurvivor(surv.instanceId) },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                             )
                         }
                     }
@@ -514,7 +555,7 @@ private fun DowOuterLocationCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp),
+                    .height(100.dp),
             ) {
                 Image(
                     painter = painterResource(dowLocationArtworkRes(def.id)),
@@ -544,29 +585,49 @@ private fun DowOuterLocationCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (locState.bandits > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = DeadOfWinterPalette.NoiseAmber,
+                            DowStatusHint(
+                                titleEn = "Bandits",
+                                titleFa = "راهزنان",
+                                bodyEn = "${locState.bandits} bandit(s) at this site. Bandits rob survivors who search or move through this location and are removed by attacks or specific cards.",
+                                bodyFa = "${strings.digit(locState.bandits)} راهزن در این مکان است. راهزنان بازمانده‌هایی را که در این مکان جست‌وجو کنند یا از آن عبور کنند غارت می‌کنند و با حمله یا کارت‌های مشخص حذف می‌شوند.",
+                                strings = strings,
+                                testTag = "dow_status_hint_bandit_${def.id}",
+                                popoverTestTag = "dow_status_hint_popover_bandit_${def.id}",
                             ) {
-                                Text(
-                                    text = "${strings.bandit} ${strings.digit(locState.bandits)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
-                                    color = DeadOfWinterPalette.WeatheredInk,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = DeadOfWinterPalette.NoiseAmber,
+                                ) {
+                                    Text(
+                                        text = "${strings.bandit} ${strings.digit(locState.bandits)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                        color = DeadOfWinterPalette.WeatheredInk,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
                         if (locState.specialZombies > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = DeadOfWinterPalette.DespairViolet,
+                            DowStatusHint(
+                                titleEn = "Special zombies",
+                                titleFa = "زامبی‌های ویژه",
+                                bodyEn = "${locState.specialZombies} special zombie(s) here. Special zombies cannot be killed by a normal attack; they require a weapon, a bullet, or the printed ability that removes them.",
+                                bodyFa = "${strings.digit(locState.specialZombies)} زامبی ویژه اینجاست. زامبی‌های ویژه با حمله معمولی کشته نمی‌شوند و به سلاح، مهمات یا توانایی چاپ‌شده‌ای که آن‌ها را حذف می‌کند نیاز دارند.",
+                                strings = strings,
+                                testTag = "dow_status_hint_special_${def.id}",
+                                popoverTestTag = "dow_status_hint_popover_special_${def.id}",
                             ) {
-                                Text(
-                                    text = "${strings.special} ${strings.digit(locState.specialZombies)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
-                                    color = DeadOfWinterPalette.SnowdriftPaper,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = DeadOfWinterPalette.DespairViolet,
+                                ) {
+                                    Text(
+                                        text = "${strings.special} ${strings.digit(locState.specialZombies)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Black),
+                                        color = DeadOfWinterPalette.SnowdriftPaper,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -597,21 +658,28 @@ private fun DowOuterLocationCard(
                     }
                 }
 
-                // Location Title & Survivor Capacity Stamp
+                // Location Title, printed search scarcity & Survivor Capacity Stamp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomStart)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    DowScarcityHintBadge(
+                        locationId = def.id,
+                        strings = strings,
+                    )
                     Text(
                         text = name,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 15.sp,
+                        ),
                         color = DeadOfWinterPalette.SnowdriftPaper,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -633,11 +701,21 @@ private fun DowOuterLocationCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (def.zombieCapacity > 0) {
-                        DowEntranceSocketRow(
-                            zombies = locState.zombies,
-                            barricades = locState.barricades,
-                            capacity = def.zombieCapacity,
-                        )
+                        DowStatusHint(
+                            titleEn = "Zombies & barricades",
+                            titleFa = "زامبی‌ها و سنگرها",
+                            bodyEn = "This gate currently holds ${locState.zombies} zombie(s) and ${locState.barricades} barricade(s) of ${def.zombieCapacity} slots. Each barricade blocks one zombie at the gate; zombies beyond capacity overflow.",
+                            bodyFa = "این درگاه اکنون ${strings.digit(locState.zombies)} زامبی و ${strings.digit(locState.barricades)} سنگر از ${strings.digit(def.zombieCapacity)} جایگاه دارد. هر سنگر یک زامبی را پشت درگاه نگه می‌دارد؛ زامبی‌های بیش از ظرفیت سرریز می‌کنند.",
+                            strings = strings,
+                            testTag = "dow_status_hint_entrance_${def.id}",
+                            popoverTestTag = "dow_status_hint_popover_entrance_${def.id}",
+                        ) {
+                            DowEntranceSocketRow(
+                                zombies = locState.zombies,
+                                barricades = locState.barricades,
+                                capacity = def.zombieCapacity,
+                            )
+                        }
                     } else {
                         Text(
                             text = strings.t("Safe Shelter", "پناهگاه امن"),
@@ -645,7 +723,19 @@ private fun DowOuterLocationCard(
                             color = DeadOfWinterPalette.MoraleSafeJade,
                         )
                     }
-                    DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
+                    if (locState.noise > 0) {
+                        DowStatusHint(
+                            titleEn = "Noise",
+                            titleFa = "سر و صدا",
+                            bodyEn = "Noise attracts zombies during the Colony Phase. At 4 total noise across the outskirts the panic deck triggers. This site has ${locState.noise} noise.",
+                            bodyFa = "سر و صدا در مرحله کلنی زامبی جذب می‌کند. با رسیدن مجموع سر و صدای حاشیه‌ها به ۴، دسته وحشت فعال می‌شود. این مکان ${strings.digit(locState.noise)} سر و صدا دارد.",
+                            strings = strings,
+                            testTag = "dow_status_hint_noise_${def.id}",
+                            popoverTestTag = "dow_status_hint_popover_noise_${def.id}",
+                        ) {
+                            DowAnimatedNoiseBadge(noise = locState.noise, strings = strings)
+                        }
+                    }
                 }
 
                 if (occupants.isNotEmpty()) {
@@ -658,12 +748,16 @@ private fun DowOuterLocationCard(
                             val sName = sDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
                             DowSurvivorStandeeChip(
                                 name = sName,
+                                cardId = surv.cardId,
                                 playerColorIndex = owner.colorIndex,
                                 wounds = surv.wounds,
                                 frostbite = surv.frostbite,
                                 selected = surv.instanceId == selectedSurvivorId,
                                 isLeader = surv.isLeader,
+                                // The chip owns its own clickable; the parent location card never
+                                // receives this gesture, so the inspector stays closed.
                                 onClick = { onSelectSurvivor(surv.instanceId) },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                             )
                         }
                     }
@@ -678,5 +772,97 @@ private fun DowOuterLocationCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * The real search-deck composition of a location, in scarcity order.
+ *
+ * Dead of Winter decks are not "scarcity 1..6": each site is rich in some item types and
+ * poor in others (the Police Station is full of weapons and bullets, the Gas Station of
+ * fuel, the Hospital of medicine). This strip shows the most common types with their card
+ * counts, taken from [DowItems.deckDistribution] — the same templates that build the live
+ * deck, so the display can never drift from the game. Tap for the full ordered list.
+ */
+@Composable
+fun DowScarcityBadge(
+    locationId: String,
+    strings: DowStrings,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 18.dp,
+    maxEntries: Int = Int.MAX_VALUE,
+) {
+    // Fixed printed order, captured before any search. This composable deliberately receives
+    // no game state: drawing from the location deck can never reorder or shrink the strip.
+    val order = remember(locationId) { DowItems.scarcityOrder(locationId) }
+    if (order.isEmpty()) return
+    val shown = order.take(maxEntries)
+    val labels = shown.joinToString(if (strings.isPersian) "، " else ", ") {
+        dowSymbolLabel(it, strings)
+    }
+    Row(
+        // mergeDescendants makes the strip its own semantics boundary, so the tag stays
+        // findable inside the clickable location card.
+        modifier = modifier.semantics(mergeDescendants = true) {
+            this[SemanticsProperties.TestTag] = "dow_scarcity_badge_$locationId"
+            contentDescription = strings.t("Scarcity: $labels", "فراوانی: $labels")
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        shown.forEach { symbol ->
+            Icon(
+                imageVector = dowSymbolIcon(symbol),
+                contentDescription = null,
+                tint = dowSymbolColor(symbol),
+                modifier = Modifier
+                    .size(diameter * 0.58f)
+                    .testTag("dow_scarcity_icon_${locationId}_${symbol.name}"),
+            )
+        }
+    }
+}
+
+/**
+ * Scarcity strip with a tap explanation listing the fixed printed order.
+ */
+@Composable
+fun DowScarcityHintBadge(
+    locationId: String,
+    strings: DowStrings,
+    modifier: Modifier = Modifier,
+) {
+    val order = remember(locationId) { DowItems.scarcityOrder(locationId) }
+    if (order.isEmpty()) return
+    val orderEn = order.joinToString(" · ") { dowSymbolLabel(it, strings) }
+    // Labels are localized independently, so build the Persian line from Persian labels.
+    val orderFa = order.joinToString(" · ") { symbol ->
+        val fa = when (symbol) {
+            DowSymbol.FOOD -> "غذا"
+            DowSymbol.FUEL -> "سوخت"
+            DowSymbol.MEDICINE -> "دارو"
+            DowSymbol.TOOL -> "ابزار"
+            DowSymbol.WEAPON -> "سلاح"
+            DowSymbol.SURVIVOR -> "بازمانده"
+            DowSymbol.BULLET -> "گلوله"
+            DowSymbol.JUNK -> "آهن‌پاره"
+        }
+        fa
+    }
+    DowStatusHint(
+        titleEn = "Search deck scarcity order",
+        titleFa = "ترتیب فراوانی دسته جست‌وجو",
+        bodyEn = "This site's deck, most to least common: $orderEn. The icons always show this printed order; searching never changes it.",
+        bodyFa = "دسته این مکان از فراوان به کم‌یاب: $orderFa. آیکون‌ها همیشه همین ترتیب چاپ‌شده را نشان می‌دهند و جست‌وجو آن را تغییر نمی‌دهد.",
+        strings = strings,
+        testTag = "dow_status_hint_scarcity_$locationId",
+        modifier = modifier,
+        popoverTestTag = "dow_status_hint_popover_scarcity_$locationId",
+    ) {
+        DowScarcityBadge(
+            locationId = locationId,
+            strings = strings,
+            diameter = 20.dp,
+        )
     }
 }
